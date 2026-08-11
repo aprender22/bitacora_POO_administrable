@@ -1,0 +1,67 @@
+bitacora_POO/
+│
+├── .gitignore
+├── estructura.txt
+├── main.py
+├── requirements.txt
+│
+├── bitacora_app/
+│   ├── __init__.py
+│   ├── app.py                          # Orquestador principal (KioskoApp)
+│   │
+│   ├── core/
+│   │   ├── __init__.py
+│   │   ├── constants.py                # Rutas, límites, URLs de Sheets, niveles
+│   │   ├── config_manager.py           # First-offline, config por laboratorio
+│   │   ├── crypto_manager.py           # AES-256-GCM + hashing SHA-256
+│   │   ├── state_machine.py            # Árbol de decisión 4 niveles + polling N4
+│   │   └── write_queue.py              # Cola async de escritura a HDD
+│   │
+│   ├── logging_/
+│   │   ├── __init__.py
+│   │   └── logger.py                   # Logs de eventos y errores
+│   │
+│   ├── resources/
+│   │   ├── 0.png                       # Textura de fondo
+│   │   └── reglamento_offline.png      # Fallback si no hay cache ni internet
+│   │
+│   ├── services/
+│   │   ├── __init__.py
+│   │   ├── sheets_service.py           # Descarga de los 3 CSV publicados
+│   │   ├── user_repository.py          # Validación alumnos + profesores
+│   │   ├── updater_service.py          # (pendiente, fase futura)
+│   │   └── telemetry_service.py        # CPU/RAM/HDD → log local únicamente
+│   │
+│   ├── system/
+│   │   ├── __init__.py
+│   │   ├── registry_lock.py            # winreg: DisableTaskMgr / DisableCMD
+│   │   ├── keyboard_hook.py            # Hook low-level + backdoor admin
+│   │   ├── process_monitor.py          # psutil: mata taskmgr/regedit/msconfig
+│   │   ├── taskbar.py                  # Ocultar/restaurar barra de tareas
+│   │   ├── watchdogs.py                # Watchdog de foco y de fullscreen
+│   │   └── single_instance.py          # Mutex — evita doble ejecución
+│   │
+│   └── ui/
+│       ├── __init__.py
+│       ├── theme.py                    # Paleta C{}, fuentes, rounded_rect()
+│       ├── base_screen.py              # Screen base (canvas, limpieza)
+│       ├── assets.py                   # _generar_fondos(), cache por resolución
+│       ├── waiting_screen.py           # "Cargando reglamento…" (spinner)
+│       ├── reglamento_screen.py        # Nivel 2 — Solo Reglamento
+│       ├── exam_lock_screen.py         # Nivel 4 — Bloqueo Absoluto (examen)
+│       ├── login_screen.py             # Nivel 1 — Formulario ID/CURP-empleado
+│       └── mini_session_widget.py      # Ventanita flotante "SESIÓN ACTIVA"
+│
+├── cache/                              # AUTOGENERADA — no editar a mano, no versionar
+│   ├── db/                             # usuarios.enc, config_laboratorio.json
+│   ├── logs/                           # eventos.log, errores.log
+│   ├── sesiones/                       # sesion_activa.tmp
+│   ├── bitacora/                       # {hostname}_Bitacora.csv
+│   ├── reglamento/                     # reglamento_offline.png, link_reglamento.txt
+│   └── telemetria/                     # logs locales diarios (100% local en v6.0)
+│
+├── deploy/
+│   ├── update_apply.bat.template       # Plantilla reemplazo atómico (fase futura)
+│   └── usb_deploy.bat                  # Script de despliegue a labs (ya validado)
+│
+└── venv/                               # entorno virtual — no versionar

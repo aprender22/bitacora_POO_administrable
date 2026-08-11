@@ -1,0 +1,53 @@
+# ==========================================
+# Entornos Virtuales
+# ==========================================
+venv/
+env/
+ENV/
+.venv/
+
+# ==========================================
+# Caché y Archivos Temporales de la App
+# ==========================================
+cache/
+
+# ==========================================
+# Compilados de Python y Caché de Ejecución
+# ==========================================
+__pycache__/
+*.py[cod]
+*.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# ==========================================
+# Archivos de Entorno e IDE (VS Code / PyCharm)
+# ==========================================
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# ==========================================
+# Archivos del Sistema Operativo (Windows/Mac)
+# ==========================================
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+.BIN/
+.DS_Store
