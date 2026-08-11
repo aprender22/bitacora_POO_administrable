@@ -77,6 +77,7 @@ class UserRepository:
             self.cache_listo.set()
 
     def _parsear(self, contenido: str) -> dict[str, bool]:
+
         hashes: dict[str, bool] = {}
         try:
             reader = csv.reader(io.StringIO(contenido))
@@ -97,8 +98,23 @@ class UserRepository:
             i_seg = col(["clave", "segundo_campo", "curp"])
             i_estatus = col(["estatus"])
 
+            # Respaldo por posición: el orden ID (col 0) / Clave (col 1)
+            # está garantizado sin importar cómo se llamen los encabezados.
+            if i_id is None and len(headers) >= 1:
+                self._log.error(
+                    f"Encabezado ID no reconocido ('{headers[0]}') "
+                    f"-> usando primera columna por posición"
+                )
+                i_id = 0
+            if i_seg is None and len(headers) >= 2:
+                self._log.error(
+                    f"Encabezado Clave/CURP no reconocido ('{headers[1]}') "
+                    f"-> usando segunda columna por posición"
+                )
+                i_seg = 1
+
             if i_id is None or i_seg is None:
-                self._log.error(f"Columnas no encontradas: {headers}")
+                self._log.error(f"CSV con menos de 2 columnas: {headers}")
                 return hashes
 
             for fila in reader:
@@ -107,7 +123,7 @@ class UserRepository:
                 if i_estatus is not None and len(fila) > i_estatus:
                     estatus = fila[i_estatus].strip().lower()
                     if estatus and estatus != "activo":
-                        continue  # persona deshabilitada, no entra al cache
+                        continue
                 id_valor = fila[i_id].strip().upper()
                 segundo = fila[i_seg].strip().upper()
                 if id_valor and segundo:
@@ -115,7 +131,7 @@ class UserRepository:
         except Exception as exc:
             self._log.error(f"Carga memoria: {type(exc).__name__}")
         return hashes
-
+    
     # ── Cifrado local (usuarios.enc) ────────────────
 
     def _cifrar_a_disco(self, contenido: str) -> None:

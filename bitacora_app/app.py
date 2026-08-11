@@ -1,7 +1,11 @@
 """
 bitacora_app.app
 ───────────────────
-Orquestador principal. Conecta todos los módulos.
+Orquestador principal. IMPORTANTE: cada pantalla creada se guarda
+en self._pantalla_actual (o similar) para evitar que Python destruya
+el objeto -> Tkinter pierde la referencia a sus imágenes (PhotoImage)
+y estas desaparecen del canvas sin generar ningún error. Este bug
+fue la causa real de que el reglamento no se mostrara.
 """
 
 import sys
@@ -44,7 +48,6 @@ class KioskoApp:
         self.root.config(bg="#07111f")
         self.root.protocol("WM_DELETE_WINDOW", lambda: None)
 
-        # ── Núcleo ────────────────────────────────────
         self.logger = BitacoraLogger(K.LOG_ERRORES, K.LOG_EVENTOS)
         self.write_queue = WriteQueue(self.logger)
         self.crypto = CryptoManager(self.logger)
@@ -58,7 +61,6 @@ class KioskoApp:
         )
         self.telemetry = TelemetryService(self.logger, self.hostname)
 
-        # ── Sistema ───────────────────────────────────
         self.registry_lock = RegistryLock(self.logger)
         self.keyboard_hook = KeyboardHook(self.logger, on_backdoor=self._salir_admin)
         self.process_monitor = ProcessMonitor()
@@ -67,12 +69,15 @@ class KioskoApp:
             logger=self.logger,
         )
 
-        # ── UI ────────────────────────────────────────
         self.assets = AssetManager(self.sheets, self.logger)
         self._wp = root.winfo_screenwidth()
         self._hp = root.winfo_screenheight()
 
-        # ── Arranque de subsistemas ─────────────────────
+        # ⚠️ CLAVE DEL FIX: mantiene viva la pantalla actual para que
+        # sus imágenes (PhotoImage) no sean destruidas por el garbage
+        # collector mientras están en pantalla.
+        self._pantalla_actual = None
+
         self.bitacora_repo.cerrar_sesion_previa_si_existe()
         self.registry_lock.bloquear()
         self.keyboard_hook.instalar()
@@ -87,7 +92,6 @@ class KioskoApp:
         ).start()
         self.user_repo.cargar_en_hilo()
 
-        # ── State machine ───────────────────────────────
         self.state_machine = KioskoStateMachine(
             self.config_manager, self.logger, root,
             callbacks={
@@ -102,33 +106,43 @@ class KioskoApp:
     # ── Flujos por nivel ────────────────────────────────
 
     def _flujo_nivel_1(self) -> None:
-        def _al_terminar_carga(img):
-            pantalla = ReglamentoScreen(self.root, self.assets, self.hostname)
-            pantalla.mostrar(img, interactivo=True, on_aceptar=self._ir_a_login)
+        waiting = WaitingScreen(self.root, self.assets, on_listo=self._mostrar_reglamento_login)
+        self._pantalla_actual = waiting
+        waiting.mostrar()
 
-        WaitingScreen(self.root, self.assets, on_listo=_al_terminar_carga).mostrar()
+    def _mostrar_reglamento_login(self, img) -> None:
+        pantalla = ReglamentoScreen(self.root, self.assets, self.hostname)
+        self._pantalla_actual = pantalla  # <- se conserva la referencia
+        pantalla.mostrar(img, interactivo=True, on_aceptar=self._ir_a_login)
 
     def _flujo_nivel_2(self) -> None:
-        def _al_terminar_carga(img):
-            pantalla = ReglamentoScreen(self.root, self.assets, self.hostname)
-            pantalla.mostrar(img, interactivo=False)
+        waiting = WaitingScreen(self.root, self.assets, on_listo=self._mostrar_reglamento_bloqueo)
+        self._pantalla_actual = waiting
+        waiting.mostrar()
 
-        WaitingScreen(self.root, self.assets, on_listo=_al_terminar_carga).mostrar()
+    def _mostrar_reglamento_bloqueo(self, img) -> None:
+        pantalla = ReglamentoScreen(self.root, self.assets, self.hostname)
+        self._pantalla_actual = pantalla
+        pantalla.mostrar(img, interactivo=False)
 
     def _flujo_nivel_3(self) -> None:
         self._salir_silencioso()
 
     def _flujo_nivel_4(self) -> None:
-        ExamLockScreen(self.root).mostrar()
+        pantalla = ExamLockScreen(self.root)
+        self._pantalla_actual = pantalla
+        pantalla.mostrar()
         self.keyboard_hook.bloqueo_activo = True
 
     # ── Login ────────────────────────────────────────
 
     def _ir_a_login(self) -> None:
-        LoginScreen(
+        pantalla = LoginScreen(
             self.root, self.assets, self.user_repo, self.hostname,
             on_login_exitoso=self._on_login_exitoso,
-        ).mostrar()
+        )
+        self._pantalla_actual = pantalla
+        pantalla.mostrar()
 
     def _on_login_exitoso(self, id_valor: str) -> None:
         self.bitacora_repo.registrar_entrada(id_valor)
@@ -137,7 +151,8 @@ class KioskoApp:
         self.process_monitor.barra_activa = False
         Taskbar.restaurar()
         self.root.withdraw()
-        MiniSessionWidget(id_valor).mostrar()
+        self._mini_sesion = MiniSessionWidget(id_valor)  # también se conserva
+        self._mini_sesion.mostrar()
 
     # ── Salidas ──────────────────────────────────────
 

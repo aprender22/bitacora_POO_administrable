@@ -3,8 +3,8 @@ bitacora_app.ui.login_screen
 ─────────────────────────────
 Nivel 1 — Formulario de acceso. El campo ID pide solo 9 dígitos
 en pantalla; el prefijo "P" se agrega internamente antes de
-validar contra el hash de Sheets, sin mostrarse nunca al usuario
-(capa extra de seguridad ante quien vea la pantalla).
+validar contra el hash de Sheets, sin mostrarse nunca al usuario.
+El segundo campo (CURP/Clave) tiene botón de revelar/ocultar.
 """
 
 import threading
@@ -26,6 +26,7 @@ class LoginScreen(BaseScreen):
         self._hostname = hostname
         self._on_login_exitoso = on_login_exitoso
         self._verificando = False
+        self._ver_seg = False
 
     def mostrar(self) -> None:
         self.limpiar()
@@ -78,7 +79,7 @@ class LoginScreen(BaseScreen):
     # ── Formulario ────────────────────────────────────
 
     def _dibujar_formulario(self) -> None:
-        CW, CH = 570, 480
+        CW, CH = 570, 500
         CX = (self.wp - CW) // 2
         CY = (self.hp - CH) // 2 + 16
 
@@ -98,7 +99,6 @@ class LoginScreen(BaseScreen):
         form = tk.Frame(self.root, bg=C["bg_card"], padx=46)
         form.place(x=CX, y=CY + BH + 2, width=CW, height=CH - BH - 2)
 
-        # ── Campo ID (sin mostrar prefijo, sin badge " P ") ──
         tk.Label(
             form, text="ID", font=("Segoe UI Semibold", 11),
             bg=C["bg_card"], fg=C["accent"],
@@ -122,7 +122,6 @@ class LoginScreen(BaseScreen):
         )
         self.ent_id.pack(fill="x", pady=(5, 0), ipady=11)
 
-        # ── Campo segundo campo (CURP / núm. empleado) ──
         tk.Label(
             form, text="CURP / NÚM. EMPLEADO", font=("Segoe UI Semibold", 11),
             bg=C["bg_card"], fg=C["accent"],
@@ -133,16 +132,26 @@ class LoginScreen(BaseScreen):
             font=("Segoe UI", 9), bg=C["bg_card"], fg=C["text_sub"],
         ).pack(anchor="w")
 
+        f_seg = tk.Frame(form, bg=C["bg_card"])
+        f_seg.pack(fill="x", pady=(5, 0))
+
         self.var_seg = tk.StringVar()
         vcmd_seg = (self.root.register(lambda s: len(s) <= K.MAX_SEGUNDO_CAMPO), "%P")
         self.ent_seg = tk.Entry(
-            form, textvariable=self.var_seg, font=("Consolas", 22),
+            f_seg, textvariable=self.var_seg, font=("Consolas", 22),
             justify="center", show="•", bd=0, relief="flat",
             bg=C["bg_input"], fg=C["text"],
             insertbackground=C["accent"], selectbackground=C["accent3"],
             validate="key", validatecommand=vcmd_seg,
         )
-        self.ent_seg.pack(fill="x", pady=(5, 0), ipady=11)
+        self.ent_seg.pack(side="left", expand=True, fill="x", ipady=11)
+
+        self.btn_ojo = tk.Label(
+            f_seg, text="👁️", font=("Segoe UI Emoji", 15),
+            bg=C["bg_input"], fg=C["text_sub"], cursor="hand2", padx=10,
+        )
+        self.btn_ojo.pack(side="right", fill="y")
+        self.btn_ojo.bind("<Button-1>", lambda _: self._toggle_seg())
 
         self.lbl_msg = tk.Label(
             form, text="", font=("Segoe UI", 9),
@@ -161,7 +170,12 @@ class LoginScreen(BaseScreen):
         self.ent_seg.bind("<Return>", lambda _: self.validar())
         self.ent_id.focus_set()
 
-    # ── Validación ────────────────────────────────────
+    def _toggle_seg(self) -> None:
+        self._ver_seg = not self._ver_seg
+        self.ent_seg.config(show="" if self._ver_seg else "•")
+        self.btn_ojo.config(text="🙈" if self._ver_seg else "👁️")
+
+    # ── Validación (sin cambios de lógica) ─────────────
 
     def _flash(self, msg: str) -> None:
         try:
@@ -175,7 +189,7 @@ class LoginScreen(BaseScreen):
             return
 
         sufijo = self.var_id.get().strip()
-        id_valor = f"{PREFIJO_ID}{sufijo}" if sufijo else ""  # prefijo agregado en silencio
+        id_valor = f"{PREFIJO_ID}{sufijo}" if sufijo else ""
         seg_valor = self.var_seg.get().strip().upper()
 
         if len(sufijo) < K.MAX_ID:
