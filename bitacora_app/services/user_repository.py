@@ -20,6 +20,8 @@ import json
 import os
 import threading
 from datetime import datetime
+import itertools
+import re
 
 from bitacora_app.core import constants as K
 
@@ -77,15 +79,16 @@ class UserRepository:
             self.cache_listo.set()
 
     def _parsear(self, contenido: str) -> dict[str, bool]:
-
         hashes: dict[str, bool] = {}
         try:
             reader = csv.reader(io.StringIO(contenido))
             try:
-                headers = [h.strip().lower() for h in next(reader)]
+                primera_fila = next(reader)
             except StopIteration:
                 self._log.error("CSV de usuarios vacío")
                 return hashes
+
+            headers = [h.strip().lower() for h in primera_fila]
 
             def col(candidatos: list[str]):
                 for i, h in enumerate(headers):
@@ -98,14 +101,21 @@ class UserRepository:
             i_seg = col(["clave", "segundo_campo", "curp"])
             i_estatus = col(["estatus"])
 
-            # Respaldo por posición: el orden ID (col 0) / Clave (col 1)
-            # está garantizado sin importar cómo se llamen los encabezados.
+            primera_fila_es_dato = False
+
             if i_id is None and len(headers) >= 1:
+                # Si el "encabezado" ya trae pinta de dato real (ej.
+                # empieza con P + puros dígitos, como una matrícula),
+                # es que el CSV no traía fila de títulos y esta
+                # primera fila SÍ debe contarse como usuario válido.
+                if re.match(r"^p?\d{6,}$", headers[0]):
+                    primera_fila_es_dato = True
                 self._log.error(
                     f"Encabezado ID no reconocido ('{headers[0]}') "
                     f"-> usando primera columna por posición"
                 )
                 i_id = 0
+
             if i_seg is None and len(headers) >= 2:
                 self._log.error(
                     f"Encabezado Clave/CURP no reconocido ('{headers[1]}') "
@@ -117,7 +127,15 @@ class UserRepository:
                 self._log.error(f"CSV con menos de 2 columnas: {headers}")
                 return hashes
 
-            for fila in reader:
+            filas = reader
+            if primera_fila_es_dato:
+                self._log.error(
+                    f"Primera fila parece dato real, no encabezado "
+                    f"-> se incluye en la carga: {primera_fila}"
+                )
+                filas = itertools.chain([primera_fila], reader)
+
+            for fila in filas:
                 if len(fila) <= max(i_id, i_seg):
                     continue
                 if i_estatus is not None and len(fila) > i_estatus:
@@ -131,7 +149,7 @@ class UserRepository:
         except Exception as exc:
             self._log.error(f"Carga memoria: {type(exc).__name__}")
         return hashes
-    
+
     # ── Cifrado local (usuarios.enc) ────────────────
 
     def _cifrar_a_disco(self, contenido: str) -> None:
@@ -199,3 +217,23 @@ class UserRepository:
                 json.dump(meta, f, ensure_ascii=False)
         except Exception:
             pass
+    def refrescar_cache_disco_best_effort(self) -> None:
+        """
+        Intento silencioso de refrescar el .enc en disco justo antes
+        de apagar -- para que el siguiente arranque tenga una copia
+        más reciente si esa vez no hay internet. Corre en un hilo
+        aparte: NO bloquea el apagado. Si no hay red o tarda, no pasa
+        nada -- el apagado sigue su curso de cualquier forma.
+        """
+        def _run():
+            try:
+                if not self._sheets.hay_internet():
+                    return
+                contenido = self._sheets.descargar_csv(K.URL_BD_USUARIOS)
+                if contenido:
+                    self._cifrar_a_disco(contenido)
+                    self._log.evento("Cache de usuarios refrescado antes de apagar")
+            except Exception as exc:
+                self._log.error(f"Refresco pre-apagado: {type(exc).__name__}")
+
+        threading.Thread(target=_run, daemon=True).start()

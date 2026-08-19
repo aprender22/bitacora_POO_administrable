@@ -1,14 +1,14 @@
 """
 bitacora_app.ui.waiting_screen
 ──────────────────────────────
-Pantalla de espera "Cargando reglamento…" con spinner, mientras
-se descarga la imagen en un hilo aparte. Al terminar, llama
-on_listo(imagen) para que app.py decida qué pantalla sigue.
+Pantalla de espera "Cargando reglamento…" con spinner. La animación
+se agenda con root.after() en vez de un hilo aparte -- actualizar el
+canvas directamente desde un hilo secundario es inseguro en Tkinter
+y podía causar cuelgues intermitentes. Solo la DESCARGA de la imagen
+(red + PIL, sin tocar Tkinter) sigue corriendo en un hilo.
 """
 
 import threading
-import time
-import tkinter as tk
 
 from bitacora_app.ui.base_screen import BaseScreen
 from bitacora_app.ui.theme import C
@@ -23,37 +23,30 @@ class WaitingScreen(BaseScreen):
         self._assets = asset_manager
         self._on_listo = on_listo
         self._animar = True
+        self._frame_idx = 0
+        self._txt_id = None
+        self._spn_id = None
 
     def mostrar(self) -> None:
         self.limpiar()
         self.crear_canvas()
         self._aplicar_fondo()
 
-        txt = self.canvas.create_text(
+        self._txt_id = self.canvas.create_text(
             self.wp // 2, self.hp // 2 - 20,
             text="Cargando reglamento",
             font=("Segoe UI Light", 30, "italic"),
             fill=C["accent"],
         )
-        spn = self.canvas.create_text(
+        self._spn_id = self.canvas.create_text(
             self.wp // 2, self.hp // 2 + 40,
             text=_SPINS[0],
             font=("Segoe UI", 22),
             fill=C["accent2"],
         )
 
-        def _animar_loop():
-            i = 0
-            while self._animar:
-                try:
-                    self.canvas.itemconfig(txt, text="Cargando reglamento" + _PUNTOS[i % 4])
-                    self.canvas.itemconfig(spn, text=_SPINS[i % 10])
-                    i += 1
-                    time.sleep(0.15)
-                except Exception:
-                    break
-
-        threading.Thread(target=_animar_loop, daemon=True).start()
+        self._animar = True
+        self._animar_tick()  # animación en el hilo PRINCIPAL vía root.after
 
         def _cargar():
             img = self._assets.obtener_imagen_reglamento()
@@ -62,13 +55,26 @@ class WaitingScreen(BaseScreen):
 
         threading.Thread(target=_cargar, daemon=True).start()
 
+    def _animar_tick(self) -> None:
+        if not self._animar:
+            return
+        try:
+            self.canvas.itemconfig(
+                self._txt_id,
+                text="Cargando reglamento" + _PUNTOS[self._frame_idx % 4],
+            )
+            self.canvas.itemconfig(self._spn_id, text=_SPINS[self._frame_idx % 10])
+            self._frame_idx += 1
+            self.root.after(150, self._animar_tick)
+        except Exception:
+            pass  # el canvas ya pudo haber sido destruido al cambiar de pantalla
+
     def _aplicar_fondo(self, intentos: int = 0) -> None:
         if self._assets.img_espera:
             try:
-                self._fondo_tk = tk_photo = __import__(
-                    "PIL.ImageTk", fromlist=["ImageTk"]
-                ).PhotoImage(self._assets.img_espera)
-                self.canvas.create_image(0, 0, image=tk_photo, anchor="nw")
+                from PIL import ImageTk
+                self._fondo_tk = ImageTk.PhotoImage(self._assets.img_espera)
+                self.canvas.create_image(0, 0, image=self._fondo_tk, anchor="nw")
                 items = self.canvas.find_all()
                 if len(items) > 1:
                     self.canvas.tag_lower(items[0])

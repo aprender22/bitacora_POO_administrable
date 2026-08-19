@@ -30,7 +30,8 @@ except ImportError:
 
 
 class CryptoManager:
-    _SEMILLA: bytes = b"KioskoICEL_V60_AES_KEY_2026"
+    _SEMILLA_TEXTO: str = "`G7#]GDCK£uiZOa£‡5NÍΩOCdw◊Ú#ÓScH‡?G.*x|Pmaz=$yQJEYEefí@Á∏∑R9%}}3=-¥7Df1^b†A5~rwÓD_Íjq7`Ú<Ej¶¥l?w-q¥FCWr§(p•|x%]s∏z>#|0A~%•GE0)uQ2X•,(Z`|_zó§U:G4I1kkTImf%h◊]_AF†{!aWmQ:]*vU3^É21ójPKéLM∆&oíúJI`†XB†HI£j^íU.Ñ|9i`o:=Acn,bg,xÚH|J{8§Q‡$§u,eFAWJhÁ,Me]∏?cÓ*i>óqFL‡d$!XLoz[HL*íEYG9v£Y:YFb6∑N{Y9Sí^LJ,>SÚé[K0^A‡5&Vx@∆B£ÉúkÉthrmíe+?zVkÁN!∑C0†(£ÓiH8&[c@:YPhFI7KeL6VBo-GyRÁñb4Hv.:∑`W_g_8G!^(s$7+jm--5D1uZáXG_ú0:u†JÁyV~++é†2[#2yKp}AYWy€á}EtO2péÑd_s∑-WJI4éUb_H=)QuTIw$6bts-T<†óΩ!0ZCQg3p8>FΩsé∆Dj@QúE2rI;AG+*X+=‡9?SxIÚE*o‡4T@T90ΩE*@€3Gp`rdNGur4†&G∏£,v[<8ÁE}D@ZÍ}O•r-A&%cΩñbhEO∑¥#vVóÉíBhkñqY∏2f;aBKÍ(QsKAwgEwUH∏QkÑp+3í>+ÁÍ}gÚ{}s∑íF_c§8;:eé;]#tjcñpKkj∏{S9Ór2A•h€a£`í}8,I{9yu{POf§8je_uwÍ8]RN9Ñ&2uO0$;]Tdhy0SmÚtÍbJ!}x•8zúg!7¶FñHa6◊mjjΩz4t€ZgL5ΩS◊A94{LGYEÉpUt.2sbáxΩ<@+)J.Ω(Ú¶Vt9Óú¥J§¥msn#ÑkHÑ∑ΩL;í◊lS._C#∑[∑<}^~w§R‡CCu9VÍmcÍ.|Óg%†&z3†[†GÍuÑ•ACu+G)[a[0bJ£€TK4†q6◊iÉqQFJM[!}lÑ7_b§c<&~CTB.GzaíD.Rv◊3!eX‡¥◊1c@O◊U-uW~}¶,l•7I9*V§j◊Z9xh2p<ÓaÁí@})G%bz44yKΩ6G@£bÉ9zwK}YXrE§%y=pGYWuJ?(aéI}ÑV>íláS#,V‡(¶=XóaÁs8^í†AvDxXi>}}8=YOéñ‡~YH"
+    _SEMILLA: bytes = _SEMILLA_TEXTO.encode("utf-8")
     _SALT: bytes = b"puntoicel_2026_informatica_V60_salt"
 
     def __init__(self, logger, hostname: str | None = None):

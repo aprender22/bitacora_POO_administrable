@@ -27,7 +27,7 @@ class ExamLockScreen(BaseScreen):
         )
         self.canvas.create_text(
             self.wp // 2, self.hp // 2 + 40,
-            text="EQUIPO BLOQUEADO — EXAMEN EN CURSO",
+            text="EQUIPO BLOQUEADO",
             font=("Segoe UI Black", 26),
             fill=C["white"],
         )
@@ -37,3 +37,19 @@ class ExamLockScreen(BaseScreen):
             font=("Segoe UI", 14),
             fill=C["text_sub"],
         )
+        
+    def mostrar_mensaje_liberado(self, segundos: int) -> None:
+        """
+        Se llama justo antes del reinicio programado, para avisar
+        visualmente (útil para quien esté cerca de la PC en ese
+        momento — profesor, soporte técnico).
+        """
+        try:
+            self.canvas.create_text(
+                self.wp // 2, self.hp // 2 + 150,
+                text=f"✔ Laboratorio liberado — reiniciando en {segundos}s...",
+                font=("Segoe UI Semibold", 15),
+                fill="#0fd68a",
+            )
+        except Exception:
+            pass

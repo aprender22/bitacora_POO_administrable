@@ -19,14 +19,16 @@ PREFIJO_ID = "P"  # se antepone en silencio, nunca se muestra en pantalla
 
 
 class LoginScreen(BaseScreen):
-    def __init__(self, root, asset_manager, user_repository, hostname, on_login_exitoso):
+    def __init__(self, root, asset_manager, user_repository, hostname, on_login_exitoso, on_limite_intentos=None):
         super().__init__(root)
         self._assets = asset_manager
         self._repo = user_repository
         self._hostname = hostname
         self._on_login_exitoso = on_login_exitoso
+        self._on_limite_intentos = on_limite_intentos
         self._verificando = False
         self._ver_seg = False
+        self._intentos_fallidos = 0
 
     def mostrar(self) -> None:
         self.limpiar()
@@ -77,6 +79,11 @@ class LoginScreen(BaseScreen):
             pass
 
     # ── Formulario ────────────────────────────────────
+
+    def _on_seg_changed(self, *_):
+        v = self.var_seg.get().upper()
+        if v != self.var_seg.get():
+            self.var_seg.set(v)
 
     def _dibujar_formulario(self) -> None:
         CW, CH = 570, 500
@@ -153,6 +160,9 @@ class LoginScreen(BaseScreen):
         self.btn_ojo.pack(side="right", fill="y")
         self.btn_ojo.bind("<Button-1>", lambda _: self._toggle_seg())
 
+        self.ent_id.bind("<<Paste>>", self._filtrar_paste_id)
+        self.ent_seg.bind("<<Paste>>", self._filtrar_paste_seg)
+
         self.lbl_msg = tk.Label(
             form, text="", font=("Segoe UI", 9),
             bg=C["bg_card"], fg=C["text_sub"],
@@ -169,6 +179,7 @@ class LoginScreen(BaseScreen):
         self.ent_id.bind("<Return>", lambda _: self.ent_seg.focus_set())
         self.ent_seg.bind("<Return>", lambda _: self.validar())
         self.ent_id.focus_set()
+        self.var_seg.trace_add("write", self._on_seg_changed)
 
     def _toggle_seg(self) -> None:
         self._ver_seg = not self._ver_seg
@@ -220,6 +231,7 @@ class LoginScreen(BaseScreen):
             except Exception:
                 pass
 
+
         def _run():
             ok = self._repo.cache_listo.wait(timeout=3)
             if not ok:
@@ -234,6 +246,44 @@ class LoginScreen(BaseScreen):
             if encontrado:
                 self.root.after(0, lambda: self._on_login_exitoso(id_valor))
             else:
-                self.root.after(0, lambda: _restaurar("✗  Datos incorrectos, verifica tu ID y segundo campo"))
+                self._intentos_fallidos += 1
+                if self._intentos_fallidos >= K.MAX_INTENTOS_LOGIN:
+                    self.root.after(0, self._activar_bloqueo_por_intentos)
+                else:
+                    self.root.after(0, lambda: _restaurar("✗  Datos incorrectos, verifica tu ID y segundo campo"))
 
         threading.Thread(target=_run, daemon=True).start()
+
+    # ── AQUÍ va el método nuevo, como el último método de la clase ──
+    def _activar_bloqueo_por_intentos(self) -> None:
+        self._verificando = True
+        self.lbl_msg.config(
+            text="⚠ Demasiados intentos fallidos. La PC se reiniciará…",
+            fg=C["error"],
+        )
+        try:
+            self.ent_id.config(state="disabled")
+            self.ent_seg.config(state="disabled")
+            self.btn_entrar.config(state="disabled")
+        except Exception:
+            pass
+        if self._on_limite_intentos:
+            self.root.after(K.REINICIO_DELAY_SEGUNDOS * 1000, self._on_limite_intentos)
+
+    def _filtrar_paste_id(self, event):
+        try:
+            texto = self.root.clipboard_get()
+        except Exception:
+            return "break"
+        limpio = "".join(c for c in texto if c.isdigit())[:K.MAX_ID]
+        self.var_id.set(limpio)
+        return "break"  # evita que Tkinter también pegue el texto original sin filtrar
+
+    def _filtrar_paste_seg(self, event):
+        try:
+            texto = self.root.clipboard_get()
+        except Exception:
+            return "break"
+        limpio = texto.strip()[:K.MAX_SEGUNDO_CAMPO].upper()
+        self.var_seg.set(limpio)
+        return "break"

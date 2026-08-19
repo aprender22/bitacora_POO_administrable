@@ -1,9 +1,8 @@
 """
 bitacora_app.core.config_manager
 ─────────────────────────────────
-First-offline por LABORATORIO. Solo 4 filas en CONFIG_LABORATORIOS,
-así que se descarga completa en cada arranque con internet — no
-hay check de versión (pospuesto a fase futura).
+First-offline por LABORATORIO. Incluye minutos de inactividad
+(columna 'inactividad_min' en CONFIG_LABORATORIOS, opcional).
 """
 
 from __future__ import annotations
@@ -19,9 +18,6 @@ import time
 from dataclasses import dataclass, asdict
 from datetime import datetime
 from typing import Optional
-
-from bitacora_app.core import constants as K
-
 
 _NIVEL_SINONIMOS: dict[str, int] = {
     "1": 1, "nivel1": 1, "nivel 1": 1, "normal": 1,
@@ -40,6 +36,9 @@ _NIVEL_SINONIMOS: dict[str, int] = {
     "bloqueo_absoluto": 4, "bloqueo total": 4, "absoluto": 4,
 }
 
+NIVEL_POR_DEFECTO = 1
+LABORATORIO_DESCONOCIDO = "OTROS"
+
 _PATRON_HOSTNAME = re.compile(r"LAB(B?)(\d{1,2})PC", re.IGNORECASE)
 
 
@@ -51,10 +50,10 @@ def resolver_nivel(valor_crudo: str) -> Optional[int]:
     return _NIVEL_SINONIMOS.get(normalizar_texto(valor_crudo))
 
 
-def extraer_laboratorio(hostname: str) -> Optional[str]:
+def extraer_laboratorio(hostname: str) -> str:
     m = _PATRON_HOSTNAME.search(hostname.upper())
     if not m:
-        return None
+        return LABORATORIO_DESCONOCIDO
     return f"LAB{m.group(2).zfill(2)}"
 
 
@@ -62,7 +61,8 @@ def extraer_laboratorio(hostname: str) -> Optional[str]:
 class ConfigKiosko:
     hostname: str
     laboratorio: str
-    nivel: int = K.NIVEL_POR_DEFECTO
+    nivel: int = NIVEL_POR_DEFECTO
+    inactividad_min: int = 0
     timestamp: str = ""
 
     def to_json(self) -> dict:
@@ -73,31 +73,33 @@ class ConfigKiosko:
         return ConfigKiosko(
             hostname=data.get("hostname", ""),
             laboratorio=data.get("laboratorio", ""),
-            nivel=int(data.get("nivel", K.NIVEL_POR_DEFECTO)),
+            nivel=int(data.get("nivel", NIVEL_POR_DEFECTO)),
+            inactividad_min=int(data.get("inactividad_min", 0)),
             timestamp=data.get("timestamp", ""),
         )
 
 
 class ConfigManager:
-    def __init__(self, sheets_service, logger, ruta_cache_json: str = K.CONFIG_LAB_CACHE):
+    def __init__(self, sheets_service, logger, ruta_cache_json: str | None = None):
+        from bitacora_app.core import constants as K
         self._sheets = sheets_service
         self._log = logger
-        self._ruta_cache = ruta_cache_json
+        self._ruta_cache = ruta_cache_json or K.CONFIG_LAB_CACHE
+        self._url_config = K.URL_CONFIG_LABORATORIOS
+        self._default_inactividad = K.IDLE_TIMEOUT_DEFAULT_MIN
+
         self.hostname = socket.gethostname()
         self.laboratorio = extraer_laboratorio(self.hostname)
 
-        if self.laboratorio is None:
-            self._log.error(
-                f"Hostname '{self.hostname}' no coincide con "
-                f"el patrón LABxx/LABBx -> NIVEL_POR_DEFECTO"
+        if self.laboratorio == LABORATORIO_DESCONOCIDO:
+            self._log.evento(
+                f"Hostname '{self.hostname}' no coincide con el patrón "
+                f"LABxx/LABBx -> usando la fila '{LABORATORIO_DESCONOCIDO}'"
             )
 
     # ── API pública ─────────────────────────────────
 
     def arrancar(self, aplicar_jitter: bool = True) -> ConfigKiosko:
-        if self.laboratorio is None:
-            return self._config_segura_por_defecto()
-
         if aplicar_jitter:
             self._esperar_jitter()
 
@@ -107,45 +109,47 @@ class ConfigManager:
             self._log.evento("Sin internet: usando cache local")
             return local or self._config_segura_por_defecto()
 
-        nueva = self._descargar_nivel_laboratorio()
+        nueva = self._descargar_config_laboratorio()
         if nueva is None:
-            self._log.error(
-                "Falló descarga de CONFIG_LABORATORIOS, "
-                "usando cache anterior"
-            )
+            self._log.error("Falló descarga de CONFIG_LABORATORIOS, usando cache")
             return local or self._config_segura_por_defecto()
 
         self._guardar_cache_local(nueva)
-        self._log.evento(f"{self.laboratorio}: nivel={nueva.nivel}")
+        self._log.evento(
+            f"{self.laboratorio}: nivel={nueva.nivel} "
+            f"inactividad_min={nueva.inactividad_min}"
+        )
         return nueva
 
     def verificar_nivel_activo(self) -> Optional[int]:
-        """
-        Chequeo ligero, SOLO se llama mientras el nivel local es 4
-        (examen), cada K.POLL_NIVEL4_SEGUNDOS. Sin jitter: aquí sí
-        queremos la respuesta lo antes posible.
-        """
         if not self._sheets.hay_internet():
             return None
-        nueva = self._descargar_nivel_laboratorio()
+        nueva = self._descargar_config_laboratorio()
         if nueva is None:
             return None
         self._guardar_cache_local(nueva)
         return nueva.nivel
 
+    def obtener_config_actual(self) -> ConfigKiosko:
+        """
+        Lectura rápida del último config cacheado localmente (sin red).
+        Se usa al iniciar sesión para saber los minutos de inactividad
+        configurados, sin tener que volver a consultar Sheets.
+        """
+        return self._leer_cache_local() or self._config_segura_por_defecto()
+
     # ── Jitter de arranque ───────────────────────────
 
     def _esperar_jitter(self) -> None:
-        espera = random.uniform(
-            K.SYNC_JITTER_MIN_SEGUNDOS, K.SYNC_JITTER_MAX_SEGUNDOS
-        )
+        from bitacora_app.core import constants as K
+        espera = random.uniform(K.SYNC_JITTER_MIN_SEGUNDOS, K.SYNC_JITTER_MAX_SEGUNDOS)
         if espera > 0:
             time.sleep(espera)
 
     # ── Descarga ─────────────────────────────────────
 
-    def _descargar_nivel_laboratorio(self) -> Optional[ConfigKiosko]:
-        texto = self._sheets.descargar_csv(K.URL_CONFIG_LABORATORIOS)
+    def _descargar_config_laboratorio(self) -> Optional[ConfigKiosko]:
+        texto = self._sheets.descargar_csv(self._url_config)
         if texto is None:
             return None
         try:
@@ -154,13 +158,16 @@ class ConfigManager:
                 return None
             headers = [h.strip().lower() for h in filas[0]]
 
-            def col(nombre):
+            def col(candidatos):
                 for i, h in enumerate(headers):
-                    if nombre in h:
-                        return i
+                    for c in candidatos:
+                        if c in h:
+                            return i
                 return None
 
-            i_lab, i_nivel = col("laboratorio"), col("nivel")
+            i_lab = col(["laboratorio"])
+            i_nivel = col(["nivel"])
+            i_idle = col(["inactividad_min", "minutos_inactividad", "timeout"])
             if i_lab is None or i_nivel is None:
                 self._log.error(f"Columnas no encontradas: {headers}")
                 return None
@@ -170,17 +177,28 @@ class ConfigManager:
                     continue
                 if fila[i_lab].strip().upper() != self.laboratorio:
                     continue
+
                 nivel = resolver_nivel(fila[i_nivel])
                 if nivel is None:
-                    self._log.error(
-                        f"Nivel irreconocible '{fila[i_nivel]}' "
-                        f"-> NIVEL_POR_DEFECTO"
-                    )
-                    nivel = K.NIVEL_POR_DEFECTO
+                    self._log.error(f"Nivel irreconocible '{fila[i_nivel]}' -> defecto")
+                    nivel = NIVEL_POR_DEFECTO
+
+                inactividad = self._default_inactividad
+                if i_idle is not None and len(fila) > i_idle:
+                    valor = fila[i_idle].strip()
+                    if valor.isdigit():
+                        inactividad = int(valor)
+                    elif valor:
+                        self._log.error(
+                            f"inactividad_min irreconocible '{valor}' -> "
+                            f"usando {self._default_inactividad} min por defecto"
+                        )
+
                 return ConfigKiosko(
                     hostname=self.hostname,
                     laboratorio=self.laboratorio,
                     nivel=nivel,
+                    inactividad_min=inactividad,
                     timestamp=datetime.now().isoformat(),
                 )
 
@@ -188,7 +206,8 @@ class ConfigManager:
             return ConfigKiosko(
                 hostname=self.hostname,
                 laboratorio=self.laboratorio,
-                nivel=K.NIVEL_POR_DEFECTO,
+                nivel=NIVEL_POR_DEFECTO,
+                inactividad_min=self._default_inactividad,
                 timestamp=datetime.now().isoformat(),
             )
         except Exception as exc:
@@ -219,7 +238,8 @@ class ConfigManager:
     def _config_segura_por_defecto(self) -> ConfigKiosko:
         return ConfigKiosko(
             hostname=self.hostname,
-            laboratorio=self.laboratorio or "DESCONOCIDO",
-            nivel=K.NIVEL_POR_DEFECTO,
+            laboratorio=self.laboratorio,
+            nivel=NIVEL_POR_DEFECTO,
+            inactividad_min=self._default_inactividad,
             timestamp="",
         )
