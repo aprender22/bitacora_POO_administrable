@@ -7,12 +7,12 @@ ENV/
 .venv/
 
 # ==========================================
-# Caché y Archivos Temporales de la App
+# Cachï¿½ y Archivos Temporales de la App
 # ==========================================
 cache/
 
 # ==========================================
-# Compilados de Python y Caché de Ejecución
+# Compilados de Python y Cachï¿½ de Ejecuciï¿½n
 # ==========================================
 __pycache__/
 *.py[cod]
@@ -51,3 +51,4 @@ ehthumbs.db
 Desktop.ini
 .BIN/
 .DS_Store
+Bitacora.spec
